@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Herramientas PDF</title>
+<meta name="claude:search" content="Aplicación para unir varios PDF en uno y dividir un PDF en partes o rangos de páginas. Funciona en el navegador de Linux y Android, sin subir archivos a ningún servidor. Diseño sencillo con dos pestañas: Unir y Dividir.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#faf9f7;--fg:#1f1e1d;--mut:#6b6966;--card:#fff;--bd:#e3e0db;--ac:#c4552d;--acfg:#fff;--err:#b3261e;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1b1a;--fg:#f0eeeb;--mut:#a09d98;--card:#272625;--bd:#3a3836;--ac:#e0764d;--acfg:#1c1b1a;--err:#f2b8b5;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1c1b1a;--fg:#f0eeeb;--mut:#a09d98;--card:#272625;--bd:#3a3836;--ac:#e0764d;--acfg:#1c1b1a;--err:#f2b8b5;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:8px 0 14px}
+.tabs{display:flex;gap:6px;margin-bottom:14px}
+.tabs button{flex:1;padding:12px;border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:10px;font-size:1rem;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ac);color:var(--acfg);border-color:var(--ac);font-weight:600}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.btn{display:inline-block;padding:12px 16px;border-radius:10px;border:1px solid var(--ac);background:var(--ac);color:var(--acfg);font-size:1rem;cursor:pointer;font-weight:600}
+.btn.sec{background:transparent;color:var(--ac)}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--bd)}
+.row:first-child{border-top:0}
+.row .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--mut);display:block}
+.ic{width:40px;height:40px;border:1px solid var(--bd);background:transparent;color:var(--fg);border-radius:8px;font-size:1rem;cursor:pointer}
+input[type=text]{width:100%;padding:12px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--fg);font-size:1rem}
+label{display:block;font-weight:600;margin:10px 0 6px}
+.hint{color:var(--mut);font-size:.9rem;margin:6px 0}
+.msg{margin:10px 0;color:var(--mut)}.msg.err{color:var(--err)}
+.hide{display:none}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>📄 Herramientas PDF</h1>
+<div class="tabs" role="tablist">
+  <button role="tab" id="t1" aria-selected="true">Unir</button>
+  <button role="tab" id="t2" aria-selected="false">Dividir</button>
+</div>
+
+<section id="p1">
+  <div class="card">
+    <label class="btn sec" for="f1">+ Añadir PDFs</label>
+    <input id="f1" type="file" accept="application/pdf,.pdf" multiple>
+    <div id="list1"></div>
+    <p class="hint" id="empty1">Añade dos o más PDFs y ordénalos con las flechas.</p>
+  </div>
+  <button class="btn" id="go1" disabled>Unir y guardar</button>
+  <div class="msg" id="m1"></div>
+</section>
+
+<section id="p2" class="hide">
+  <div class="card">
+    <label class="btn sec" for="f2">Elegir PDF</label>
+    <input id="f2" type="file" accept="application/pdf,.pdf">
+    <p class="msg" id="info2">Ningún archivo seleccionado.</p>
+    <label for="rng">Rangos de páginas</label>
+    <input id="rng" type="text" inputmode="text" placeholder="1-3; 4-6; 7" autocomplete="off">
+    <p class="hint">Separa con punto y coma. Cada rango será un PDF nuevo. Ejemplo: 1-3; 5; 8-10</p>
+    <button class="btn sec" id="each">Una página por archivo</button>
+  </div>
+  <button class="btn" id="go2" disabled>Dividir</button>
+  <div class="msg" id="m2"></div>
+  <div class="card hide" id="res2"></div>
+</section>
+</main>
+
+<script src="vendor/pdf-lib.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const {PDFDocument} = PDFLib;
+function b64(u){let s="";for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s);}
+async function save(bytes, name, msgEl) {
+  try {
+    const {Filesystem, Share} = Capacitor.Plugins;
+    const r = await Filesystem.writeFile({path: name, data: b64(bytes), directory: "CACHE"});
+    await Share.share({title: name, url: r.uri, dialogTitle: "Guardar o compartir"});
+    msgEl.className = "msg"; msgEl.textContent = "Listo: " + name;
+  } catch (e) {
+    const c = /cancel/i.test(String(e && e.message));
+    msgEl.className = c ? "msg" : "msg err"; msgEl.textContent = c ? "Cancelado." : "No se pudo guardar el archivo.";
+  }
+}
+
+// Tabs
+function tab(n) {
+  $("p1").classList.toggle("hide", n !== 1); $("p2").classList.toggle("hide", n !== 2);
+  $("t1").setAttribute("aria-selected", n === 1); $("t2").setAttribute("aria-selected", n === 2);
+}
+$("t1").onclick = () => tab(1); $("t2").onclick = () => tab(2);
+
+// MERGE
+let files = [];
+function render1() {
+  const l = $("list1"); l.textContent = "";
+  files.forEach((f, i) => {
+    const r = document.createElement("div"); r.className = "row";
+    const n = document.createElement("div"); n.className = "n";
+    n.textContent = f.name;
+    const s = document.createElement("small"); s.textContent = (f.size / 1024).toFixed(0) + " KB"; n.appendChild(s);
+    r.appendChild(n);
+    [["↑", -1], ["↓", 1], ["✕", 0]].forEach(([t, d]) => {
+      const b = document.createElement("button"); b.className = "ic"; b.textContent = t;
+      b.setAttribute("aria-label", d === 0 ? "Quitar" : d < 0 ? "Subir" : "Bajar");
+      b.onclick = () => {
+        if (d === 0) files.splice(i, 1);
+        else { const j = i + d; if (j < 0 || j >= files.length) return; [files[i], files[j]] = [files[j], files[i]]; }
+        render1();
+      };
+      r.appendChild(b);
+    });
+    l.appendChild(r);
+  });
+  $("empty1").classList.toggle("hide", files.length > 0);
+  $("go1").disabled = files.length < 2;
+}
+$("f1").onchange = e => { files.push(...e.target.files); e.target.value = ""; render1(); };
+$("go1").onclick = async () => {
+  const m = $("m1"); m.className = "msg"; m.textContent = "Uniendo…"; $("go1").disabled = true;
+  try {
+    const out = await PDFDocument.create();
+    for (const f of files) {
+      const src = await PDFDocument.load(await f.arrayBuffer(), {ignoreEncryption: false});
+      const pages = await out.copyPages(src, src.getPageIndices());
+      pages.forEach(p => out.addPage(p));
+    }
+    await save(await out.save(), "unido.pdf", m);
+  } catch (e) { m.className = "msg err"; m.textContent = "Error: algún PDF está dañado o protegido con contraseña."; }
+  $("go1").disabled = files.length < 2;
+};
+
+// SPLIT
+let src = null, srcName = "", total = 0;
+$("f2").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const m = $("info2"); m.className = "msg";
+  try {
+    src = await f.arrayBuffer(); srcName = f.name.replace(/\.pdf$/i, "");
+    total = (await PDFDocument.load(src)).getPageCount();
+    m.textContent = f.name + " · " + total + " páginas"; $("go2").disabled = false;
+    $("rng").value = ""; $("res2").classList.add("hide");
+  } catch (err) { src = null; total = 0; $("go2").disabled = true; m.className = "msg err"; m.textContent = "No se pudo leer el PDF (dañado o con contraseña)."; }
+};
+function parse(str) {
+  const out = [];
+  for (const part of str.split(";").map(s => s.trim()).filter(Boolean)) {
+    const m = part.match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    if (!m) throw new Error("Rango no válido: " + part);
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    if (a < 1 || b < a || b > total) throw new Error("Fuera de rango (1-" + total + "): " + part);
+    out.push([a, b]);
+  }
+  if (!out.length) throw new Error("Escribe al menos un rango.");
+  return out;
+}
+async function split(ranges) {
+  const m = $("m2"); m.className = "msg"; m.textContent = "Dividiendo…";
+  const box = $("res2"); box.textContent = "";
+  try {
+    const doc = await PDFDocument.load(src);
+    for (const [a, b] of ranges) {
+      const out = await PDFDocument.create();
+      const idx = []; for (let i = a - 1; i < b; i++) idx.push(i);
+      (await out.copyPages(doc, idx)).forEach(p => out.addPage(p));
+      const bytes = await out.save();
+      const name = srcName + "_" + (a === b ? "p" + a : "p" + a + "-" + b) + ".pdf";
+      const r = document.createElement("div"); r.className = "row";
+      const n = document.createElement("div"); n.className = "n"; n.textContent = name;
+      const s = document.createElement("small"); s.textContent = (b - a + 1) + (b === a ? " página" : " páginas"); n.appendChild(s);
+      const btn = document.createElement("button"); btn.className = "btn sec"; btn.textContent = "Guardar";
+      btn.onclick = () => save(bytes, name, m);
+      r.append(n, btn); box.appendChild(r);
+    }
+    box.classList.remove("hide"); m.textContent = ranges.length + " archivo(s) listos. Pulsa Guardar en cada uno.";
+  } catch (e) { m.className = "msg err"; m.textContent = e.message || "Error al dividir."; }
+}
+$("go2").onclick = () => { try { split(parse($("rng").value)); } catch (e) { $("m2").className = "msg err"; $("m2").textContent = e.message; } };
+$("each").onclick = () => {
+  if (!src) { $("m2").className = "msg err"; $("m2").textContent = "Primero elige un PDF."; return; }
+  split(Array.from({length: total}, (_, i) => [i + 1, i + 1]));
+};
+</script>
+</body>
+</html>
